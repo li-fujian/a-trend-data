@@ -26,7 +26,7 @@
 | `bars[].sh_volume` / `sz_volume` / `volume` | 沪、深、合计成交股数 |
 | `bars[].sh_amount` / `sz_amount` / `amount` | 沪、深、合计人民币成交额 |
 
-不存在的日期不插入记录。首次创建仅输出两份源共有的完整日期区间；以后保留源窗口之前的已验收历史，重叠区间采用本地源的修订值，改写前备份。如果任一源缺失、为空、零量额、日期倒序、重叠区间缺日、两边末日不同、末日回退或无历史衔接，保留原文件并返回错误。两份源都停止在同一个旧日期时不会自动认定为最新交易日，下游必须自行检查目标日期。
+不存在的日期不插入记录。首次创建仅输出两份源共有的完整日期区间；以后保留源窗口之前的已验收历史，重叠区间采用本地源的修订值，校验后原子替换，不备份旧文件。如果任一源缺失、为空、零量额、日期倒序、重叠区间缺日、两边末日不同、末日回退或无历史衔接，保留原文件并返回错误。两份源都停止在同一个旧日期时不会自动认定为最新交易日，下游必须自行检查目标日期。
 
 ## Python 读取示例
 
@@ -53,4 +53,4 @@ print(latest['date'], latest['volume'] / 1e8, latest['amount'] / 1e8)  # 亿股�
 
 本机文件可直接共享给其它项目。三种打包入口均在该文件存在时将它加入 `kline-latest.tar.zst`，缺少时输出警告并兼容旧 K 线包；不打包 `cache/market` 内其它来源不明的数据。旧 Release 附件需要用户明确发布后才会更新。消费方仍需检查文件是否存在与实际末日。
 
-`logs/local-update-latest.json` 的 `counts/dates` 继续只统计 K 线；`market` 单独报告量额文件的 `action/written_files/first_date/last_date/bar_count/elapsed_seconds`。`--dry-run` 的 `written_files` 永远为零。错误也进入顶层 `errors`，CLI 返回非零。备份在当次 `logs/cron/local-*/backup/market/`，增量状态属于本机，不可随数据分发。
+`logs/local-update-latest.json` 的 `counts/dates` 继续只统计 K 线；`market` 单独报告量额文件的 `action/written_files/first_date/last_date/bar_count/elapsed_seconds`。`--dry-run` 的 `written_files` 永远为零。错误也进入顶层 `errors`，CLI 返回非零。当次运行报告在 `logs/cron/local-*/report.json`，不生成旧文件备份；增量状态属于本机，不可随数据分发。

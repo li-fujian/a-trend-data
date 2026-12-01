@@ -1,6 +1,5 @@
 """Shanghai + Shenzhen turnover from local broad-index daily files."""
 from pathlib import Path
-import shutil
 import time
 
 from .reader import read_bars
@@ -60,7 +59,7 @@ def build_payload(blobs, old=None):
                 bar_count=len(bars), bars=bars)
 
 
-def update_market(repo, tdx, prior, backup_dir, write):
+def update_market(repo, tdx, prior, write):
     started = time.perf_counter()
     dest = Path(repo)/'cache/market'/f'{SERIES}.json'
     paths = {m: Path(tdx)/'vipdoc'/m/'lday'/f'{s}.day' for m, s in SYMBOLS.items()}
@@ -81,10 +80,6 @@ def update_market(repo, tdx, prior, backup_dir, write):
     changed = payload != old
     action = ('create' if old is None else 'update') if changed else 'unchanged'
     if changed and write:
-        if dest.is_file():
-            backup = Path(backup_dir)/'market'/dest.name
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(dest, backup)
         atomic_json(dest, payload)
     coverage = dict(path='cache/market/'+dest.name, first_date=payload['first_date'],
                     last_date=payload['last_updated'], bar_count=payload['bar_count'],

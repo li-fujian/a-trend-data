@@ -56,7 +56,7 @@ class UpdateTests(unittest.TestCase):
     def tearDown(self):self.tmp.cleanup()
 
     def update(self,prior=None,actions=(),write=True):
-        return process('sh600000',self.source,self.dest,prior,list(actions),self.state,self.backup,write)
+        return process('sh600000',self.source,self.dest,prior,list(actions),self.state,write)
 
     def test_create_append_unchanged_without_network_or_cache_read(self):
         with patch('socket.socket',side_effect=AssertionError('network is forbidden')):
@@ -80,7 +80,8 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(data['bars'][0]['date'],'2005-01-04')
         self.assertEqual(data['bars'][0]['close'],4.5)
         self.assertEqual(data['bars'][1]['close'],9)
-        self.assertTrue((self.backup/self.dest.name).exists())
+        self.assertFalse(self.backup.exists())
+        self.assertTrue((self.state/'baselines'/self.dest.name).exists())
         # Corrected event is rebuilt from the immutable original baseline, not compounded twice.
         state,row=self.update(state,[['2026-09-28',1,20,0,0,0]])
         self.assertEqual(json.loads(self.dest.read_text())['bars'][0]['close'],4)
@@ -89,6 +90,7 @@ class UpdateTests(unittest.TestCase):
     def test_raw_history_revision_rebuilds_local_file(self):
         state,_=self.update()
         self.source.write_bytes(packed('2026-09-24',11))
+        os.utime(self.source, ns=(self.source.stat().st_atime_ns, state['source_stat'][1]+1_000_000_000))
         state,row=self.update(state)
         self.assertEqual(row['action'],'rebuild')
         self.assertEqual(json.loads(self.dest.read_text())['bars'][0]['close'],11)

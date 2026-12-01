@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -30,7 +31,7 @@ class MarketTests(unittest.TestCase):
         self.backup = self.repo/'backup'
 
     def update(self, prior=None, write=True):
-        return update_market(self.repo, self.tdx, prior, self.backup, write)
+        return update_market(self.repo, self.tdx, prior, write)
 
     def append(self, day):
         for p in self.paths.values():
@@ -57,13 +58,14 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(result['written_files'], 0)
         self.assertEqual(self.dest.stat().st_mtime_ns, before)
 
-    def test_append_revision_and_backup(self):
+    def test_append_revision_without_backup(self):
         state, _ = self.update()
-        original = self.dest.read_bytes()
         self.append('2026-09-28')
         state, _ = self.update(state)
-        self.assertEqual((self.backup/'market'/self.dest.name).read_bytes(), original)
+        self.assertFalse(self.backup.exists())
         self.paths['sh'].write_bytes(packed('2026-09-24', 999)+packed('2026-09-28'))
+        os.utime(self.paths['sh'], ns=(self.paths['sh'].stat().st_atime_ns,
+                                      state['source_stats']['sh'][1]+1_000_000_000))
         self.update(state)
         data = json.loads(self.dest.read_text(encoding='utf-8'))
         self.assertEqual(data['bars'][0]['sh_volume'], 99900)
@@ -92,6 +94,8 @@ class MarketTests(unittest.TestCase):
                     self.paths['sh'].unlink()
                 else:
                     self.paths['sh'].write_bytes(blob)
+                    os.utime(self.paths['sh'], ns=(self.paths['sh'].stat().st_atime_ns,
+                                                  state['source_stats']['sh'][1]+1_000_000_000))
                 with self.assertRaises(ValueError):
                     self.update(state)
                 self.assertEqual(self.dest.read_bytes(), before)
@@ -103,8 +107,10 @@ class MarketTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '末日不一致'):
             self.update(state)
         self.assertEqual(self.dest.read_bytes(), original)
-        for p in self.paths.values():
+        for market, p in self.paths.items():
             p.write_bytes(packed('2026-09-23'))
+            os.utime(p, ns=(p.stat().st_atime_ns,
+                            state['source_stats'][market][1]+1_000_000_000))
         with self.assertRaisesRegex(ValueError, '末日回退'):
             self.update(state)
         self.assertEqual(self.dest.read_bytes(), original)
@@ -121,8 +127,11 @@ class MarketTests(unittest.TestCase):
     def test_rolling_source_retains_earlier_history(self):
         self.append('2026-09-28')
         state, _ = self.update()
-        for p in self.paths.values():
+        for market, p in self.paths.items():
             p.write_bytes(packed('2026-09-28')+packed('2026-09-29'))
+            # Same-sized fixtures can otherwise share a Windows clock tick.
+            os.utime(p, ns=(p.stat().st_atime_ns,
+                            state['source_stats'][market][1]+1_000_000_000))
         self.update(state)
         data = json.loads(self.dest.read_text(encoding='utf-8'))
         self.assertEqual([b['date'] for b in data['bars']],
@@ -132,7 +141,10 @@ class MarketTests(unittest.TestCase):
         from tdx_local.market import read_bars
         def unstable(blob, symbol):
             result = read_bars(blob, symbol)
+            previous_mtime = self.paths['sh'].stat().st_mtime_ns
             self.paths['sh'].write_bytes(packed('2026-09-28'))
+            os.utime(self.paths['sh'], ns=(self.paths['sh'].stat().st_atime_ns,
+                                          previous_mtime+1_000_000_000))
             return result
         with patch('tdx_local.market.read_bars', side_effect=unstable):
             with self.assertRaisesRegex(ValueError, '正在被改写'):

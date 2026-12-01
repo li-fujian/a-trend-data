@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import tempfile
 import time
 
@@ -164,7 +163,7 @@ def from_baseline(symbol, baseline, raw, actions):
         prefix.append(item)
     return make_payload(symbol, prefix+adjusted[1:], day)
 
-def process(symbol, source, dest, prior, all_actions, state_dir, backup_dir, write):
+def process(symbol, source, dest, prior, all_actions, state_dir, write):
     source_stat, dest_stat = signature(source), signature(dest)
     if source_stat is None:
         raise ValueError('本机没有对应日线文件，保留缓存')
@@ -240,9 +239,6 @@ def process(symbol, source, dest, prior, all_actions, state_dir, backup_dir, wri
     if signature(source)!=source_stat or signature(dest)!=dest_stat:
         raise ValueError('准备期间文件被外部修改，请重试')
     if write:
-        if dest.is_file():
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(dest, backup_dir/dest.name)
         atomic_json(dest, payload)
     current = dict(version=VERSION, source_stat=source_stat, source_sha256=digest,
                    source_bytes=len(blob), last_date=last_date, actions_hash=actions_digest,
@@ -260,7 +256,7 @@ def run(repo, tdx, *, write=True, selected=None, progress=True, market_only=Fals
     cache = repo/'cache/kline'
     state_dir = repo/'cache/.local-update'
     run_id = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
-    backup_dir = repo/'logs/cron'/('local-'+run_id)/'backup'
+    run_dir = repo/'logs/cron'/('local-'+run_id)
     with update_lock(state_dir/'update.lock'):
         manifest = read_json(state_dir/'state.json', {})
         if manifest.get('version')!=VERSION or manifest.get('tdx_root')!=str(tdx):
@@ -272,7 +268,7 @@ def run(repo, tdx, *, write=True, selected=None, progress=True, market_only=Fals
             try:
                 prior = manifest['symbols'].get(symbol)
                 state, row = process(symbol, source, cache/f'{symbol}.json', prior,
-                                     actions.get(symbol, []), state_dir, backup_dir, write)
+                                     actions.get(symbol, []), state_dir, write)
                 if state is not None:
                     manifest['symbols'][symbol] = state
                 results.append(row)
@@ -285,7 +281,7 @@ def run(repo, tdx, *, write=True, selected=None, progress=True, market_only=Fals
         market = dict(action='skipped_selected_symbols', written_files=0)
         if not selected:
             try:
-                market_state, market = update_market(repo, tdx, manifest.get('market'), backup_dir, write)
+                market_state, market = update_market(repo, tdx, manifest.get('market'), write)
                 manifest['market'] = market_state
             except Exception as exc:
                 market = dict(action='error', written_files=0, error=str(exc))
@@ -298,10 +294,10 @@ def run(repo, tdx, *, write=True, selected=None, progress=True, market_only=Fals
                       counts=counts, dates=dict(sorted(dates.items(), reverse=True)), market=market,
                       errors=errors, gbbq_sha256=gbbq_hash, decoded_gbbq=decoded,
                       elapsed_seconds=round(time.perf_counter()-started, 3), results=results,
-                      backup_dir=str(backup_dir) if backup_dir.exists() else None)
+                      backup_dir=None)
         if write:
             manifest['last_run'] = run_id
             atomic_json(state_dir/'state.json', manifest)
-            atomic_json(backup_dir.parent/'report.json', report)
+            atomic_json(run_dir/'report.json', report)
             atomic_json(repo/'logs/local-update-latest.json', report)
         return report

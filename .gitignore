@@ -12,6 +12,8 @@ java/target/
 /logs/cron/
 /logs/local-update-latest.json
 /cache/.local-update/
+/cache/.data-share/
+/cache/.data-sync/
 /cache/market/sh_sz_turnover.json
 __pycache__/
 /dist/

@@ -16,7 +16,8 @@ python scripts\update_local_data.py
 - 没有新数据：直接跳过，不重写缓存。
 - 普通新增日线：按末日追加。
 - 新增除权或本地数据改写：只重新计算受影响的标的。
-- 首次接入：保留旧缓存的更早历史，以旧缓存末日为基准接入本地日线；原文件自动备份。
+- 首次接入：保留旧缓存的更早历史，以旧缓存末日为基准接入本地日线。
+- 日常更新不备份旧数据文件；校验完成后原子替换，保留复权所需历史基准与运行报告。
 - 默认范围：本机已下载的沪深北 A 股、六个主要指数，以及已有缓存。范围不受股票列表的市值过滤限制。
 - 同步维护沪深两市每日成交量、成交额汇总；两份本地指数源无变化时直接跳过。
 
@@ -29,6 +30,19 @@ python scripts\update_local_data.py --symbol sh600000
 
 不需要每次先全量预检再更新；正常直接运行第一条更新命令即可。
 
+## 共享给其他电脑
+
+这台电脑已配置局域网和腾讯云。通达信下载完成后，用一条命令完成本地增量转换并发布到两处：
+
+```powershell
+python scripts/sync_data.py publish --update
+```
+
+其他电脑打开 `\\192.168.0.127\HomeFiles\a-trend-data`，双击 `sync-to-local.cmd`，选择自己的数据目录。首次接收基础包，以后只拉差异；成功后也会在本机保存接收入口，支持 LAN 优先、SSH 云端回退。云端接收需要该电脑自己的 SSH 访问权限；不需要额外 Python 包。原有日常更新命令仍只处理本机文件。
+
+接收命令、验收步骤、真实末日与恢复规则见 [本机与局域网共享同步](docs/local-share-sync.md)。
+云端路径、SSH 接入、断点续传与多来源入口见 [腾讯云分发说明](docs/cloud-share-sync.md)。
+
 ## 数据在哪里、怎样读取
 
 | 路径 | 内容 |
@@ -37,7 +51,7 @@ python scripts\update_local_data.py --symbol sh600000
 | `cache/compass/0AMV.json` | 指南针活跃市值，独立更新 |
 | `cache/market/sh_sz_turnover.json` | 沪深每日成交量、成交额，包含分市值与合计值 |
 | `logs/local-update-latest.json` | 最近一次本地更新结果、耗时、日期覆盖和异常 |
-| `logs/cron/local-*/backup/` | 每次改写前的旧文件备份 |
+| `logs/cron/local-*/report.json` | 每次更新的运行报告 |
 | `cache/.local-update/` | 增量状态、解码缓存和继承历史基准，属于本机运行数据 |
 
 日线字段为 `date/open/high/low/close/volume`，本地新增记录另有 `amount`。`adjustment=qfq`、`schema_version=2`、`volume_unit=shares`：价格为前复权，成交量为实际股数，成交额为元，成交量不做复权。指数源文件的成交量按手换算为股。
@@ -82,4 +96,4 @@ python scripts\extract_compass_amv.py --repo-root D:\cursorworkspace\a-trend-dat
 
 - [维护说明](AGENT-HANDOFF.md)：实现、异常处理和验证方式。
 - [可选的联网更新与发布](docs/online-pipeline.md)：旧 Java 入口与 Release 操作，不属于本机日常增量流程。
-- 本地 K 线、两市量额缓存、状态和备份不提交 Git；0AMV JSON 单独由 Git 跟踪。两市量额随下一次手动打包纳入 Release，远端现有附件不会自动改变。
+- 本地 K 线、两市量额缓存、状态和运行报告不提交 Git；0AMV JSON 单独由 Git 跟踪。两市量额随下一次手动打包纳入 Release，远端现有附件不会自动改变。
